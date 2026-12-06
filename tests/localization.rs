@@ -250,6 +250,32 @@ async fn translations_merge_a_locale_over_the_locales_it_falls_back_to() {
 }
 
 #[tokio::test]
+async fn translations_say_which_language_translated_each_text() {
+    let root = root("translations-sources", &[SPANISH, FRENCH]);
+
+    configure(&root)
+        .create()
+        .scope(async || {
+            let mexican = lang::translations("es-MX");
+            let sources = mexican.sources();
+            assert_eq!(sources.get("Previous").map(String::as_str), Some("es"));
+            assert_eq!(
+                sources.get("Settings").map(String::as_str),
+                Some("fr"),
+                "a fallback's text keeps the language whose plural rule picks its form"
+            );
+            assert_eq!(sources.len(), mexican.len());
+
+            assert_eq!(
+                serde_json::to_string(&lang::translations("fr")).unwrap(),
+                r#"{"Dashboard":"Tableau de bord","Settings":"Paramètres"}"#,
+                "the translations alone are unchanged"
+            );
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn translations_are_empty_without_translation_files() {
     let root = root("translations-none", &[]);
 

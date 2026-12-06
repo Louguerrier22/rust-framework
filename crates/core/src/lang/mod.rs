@@ -101,19 +101,35 @@ pub fn translations(locale: &str) -> Lines {
 /// A locale's translations by English text, as [`translations`] returns them. It serializes as a
 /// JSON object and derefs to a `BTreeMap`.
 #[derive(Clone, Debug, Default)]
-pub struct Lines(Arc<BTreeMap<String, String>>);
+pub struct Lines {
+    texts: Arc<BTreeMap<String, String>>,
+    sources: Arc<BTreeMap<String, String>>,
+}
+
+impl Lines {
+    /// The language each translation comes from, by English text, as its file spells it, such as
+    /// `fr`. It differs from the locale asked for when a text is translated by a fallback file.
+    ///
+    /// A page that picks plural forms must use the rule of the language that translated the text,
+    /// as the server does, so share this beside the translations when a fallback can differ from
+    /// the locale: `"translation_locales" => lang::translations(&locale).sources()`.
+    #[must_use]
+    pub fn sources(&self) -> &BTreeMap<String, String> {
+        &self.sources
+    }
+}
 
 impl std::ops::Deref for Lines {
     type Target = BTreeMap<String, String>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.texts
     }
 }
 
 impl Serialize for Lines {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(serializer)
+        self.texts.serialize(serializer)
     }
 }
 
@@ -415,12 +431,19 @@ impl Translations {
                 let chain: Vec<&Locale> = candidates(&first.name, fallback)
                     .filter_map(|candidate| self.locale(candidate))
                     .collect();
-                let mut merged = BTreeMap::new();
+                let mut texts = BTreeMap::new();
+                let mut sources = BTreeMap::new();
                 for locale in chain.iter().rev() {
-                    merged.extend(locale.lines.iter().map(|(text, line)| (text.clone(), line.clone())));
+                    for (text, line) in &locale.lines {
+                        texts.insert(text.clone(), line.clone());
+                        sources.insert(text.clone(), locale.name.clone());
+                    }
                 }
 
-                Lines(Arc::new(merged))
+                Lines {
+                    texts: Arc::new(texts),
+                    sources: Arc::new(sources),
+                }
             })
             .clone()
     }
@@ -456,6 +479,29 @@ mod tests {
             "At 10:30, :name_full"
         );
         assert_eq!(replaced("Ratio 2:", &[("name", "x")]), "Ratio 2:");
+    }
+
+    #[test]
+    fn shared_lines_remember_the_language_that_translated_each_text() {
+        let mut translations = Translations::default();
+        let path = Path::new("lang");
+        translations
+            .add("en", br#"{"note|notes": "note|notes"}"#, path)
+            .unwrap();
+        translations
+            .add("fr", br#"{"note|notes": "note|notes", "Hi": "Salut"}"#, path)
+            .unwrap();
+
+        let english = translations.shared("en", "fr");
+        assert_eq!(english.sources().get("note|notes").map(String::as_str), Some("en"));
+        assert_eq!(english.sources().get("Hi").map(String::as_str), Some("fr"));
+        assert_eq!(
+            serde_json::to_string(&english).unwrap(),
+            r#"{"Hi":"Salut","note|notes":"note|notes"}"#
+        );
+
+        let french = translations.shared("fr", "en");
+        assert_eq!(french.sources().get("note|notes").map(String::as_str), Some("fr"));
     }
 
     #[test]

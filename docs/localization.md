@@ -130,7 +130,7 @@ impl inertia::Middleware for HandleInertiaRequests {
 }
 ```
 
-The page then looks up its text in the `translations` prop, and uses the English text when it's missing. Text with plural forms is shared as written, such as `"pomme|pommes"`, so the page picks the form itself. Each language's translations are merged once and shared after that, but every page response still includes all of them, so keep shared text to what your pages show.
+The page then looks up its text in the `translations` prop, and uses the English text when it's missing. Text with plural forms is shared as written, such as `"pomme|pommes"`, so the page picks the form itself, by the rule of the language that translated it. That is not always the language asked for, because a text can come from a fallback file. Share `lang::translations(&lang::locale()).sources()` as well, which returns the language of each text, such as `"fr"`, so the page applies the right rule. Each language's translations are merged once and shared after that, but every page response still includes all of them, so keep shared text to what your pages show.
 
 <a name="choosing-the-language-of-a-request"></a>
 ## Choosing the language of a request
